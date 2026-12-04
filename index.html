@@ -190,7 +190,7 @@ const MODS = {
      docs:'CCMEI ou cartão CNPJ; declaração da incubadora, empresa júnior, miniempresa ou hotel de projeto'},
   E:{nome:'Projeto integrador, de pesquisa, extensão ou ensino', inciso:'art. 3º, V-a', ex:'Prática como componente curricular por meio de projeto.',
      sup:'Coordenador(a) do projeto', principal:'titulo',
-     campos:[{k:'tipo',l:'Tipo de projeto',type:'select',req:1,opts:['Projeto integrador','Projeto de ensino','Projeto de pesquisa','Projeto de extensão']},{k:'titulo',l:'Título do projeto',req:1},{k:'edital',l:'Edital',ph:'Ex.: Edital nº 01/2026-PROEX',help:'Se houver.'},{k:'coordenador',l:'Coordenador(a) do projeto',req:1},{k:'condicao',l:'Sua participação',type:'select',opts:['Bolsista','Voluntário(a)','Integrante da equipe (projeto integrador)']},{k:'link',l:'Link do projeto no SUAP',ph:'https://suap.ifrn.edu.br/projetos/projeto/1072/',help:'Copie o endereço da página do projeto no SUAP. Se for projeto integrador sem registro, deixe em branco.'}],
+     campos:[{k:'tipo',l:'Tipo de projeto',type:'select',req:1,semPadrao:1,opts:['Projeto integrador','Projeto de ensino','Projeto de pesquisa','Projeto de extensão']},{k:'titulo',l:'Título do projeto',req:1},{k:'edital',l:'Edital',ph:'Ex.: Edital nº 01/2026-PROEX',help:'Se houver.'},{k:'coordenador',l:'Coordenador(a) do projeto',req:1},{k:'condicao',l:'Sua participação',type:'select',opts:['Bolsista','Voluntário(a)','Integrante da equipe (projeto integrador)']},{k:'link',l:'Link do projeto no SUAP',ph:'https://suap.ifrn.edu.br/projetos/projeto/1072/',help:'Copie o endereço da página do projeto no SUAP. Se for projeto integrador sem registro, deixe em branco.'}],
      secoes:[
       ['Identificação do projeto','Tipo (integrador, de pesquisa, de extensão ou de ensino), título, edital (se houver), registro no SUAP, coordenador(a) e período. Se o projeto foi feito em equipe, deixe claro qual foi a sua parte. O projeto deve ter relação com as disciplinas do núcleo tecnológico (art. 27).'],
       ['Problema e justificativa','Situação-problema ou demanda da comunidade e relevância do projeto.'],
@@ -226,8 +226,8 @@ const blankState = () => ({
   v:1, modo:'estudante',
   modelo:{nDesc:3,nRef:2,nMet:2,exemplos:true,agradecimentos:false,dedicatoria:false,epigrafe:false,abstract:false,siglas:true,recado:''},
   ident:{estudante:'',matricula:'',campus:'',curso:'',cidade:'',ano:String(new Date().getFullYear()),
-         titulo:'',subtitulo:'',area:'',orientador:'',coorientador:'',banca:false,dataDefesa:'',mesmoOrientador:'Sim',inicio:'',fim:'',ch:'',jornada:''},
-  mods:Object.fromEntries(KEYS.map(k=>[k,{on:false,inicio:'',fim:'',ch:'',orientador:'',...Object.fromEntries(MODS[k].campos.map(c=>[c.k, c.type==='select'?c.opts[0]:''])), ...(k==='E'?{equipe:[{nome:'',matricula:'',funcao:''}]}:{})}])),
+         titulo:'',subtitulo:'',area:'',orientador:'',coorientador:'',banca:false,grupo:false,coautores:[],dataDefesa:'',mesmoOrientador:'Sim',inicio:'',fim:'',ch:'',jornada:''},
+  mods:Object.fromEntries(KEYS.map(k=>[k,{on:false,inicio:'',fim:'',ch:'',orientador:'',...Object.fromEntries(MODS[k].campos.map(c=>[c.k, c.type==='select'&&!c.semPadrao?c.opts[0]:''])), ...(k==='E'?{equipe:[{nome:'',matricula:'',funcao:''}]}:{})}])),
   carac:Object.fromEntries(KEYS.map(k=>[k,MODS[k].secoes.map(()=> '')])),
   introducao:'', objetivos:'',
   refIntro:'', ref:[], metIntro:'', met:[],
@@ -267,7 +267,10 @@ const words=s=>(s.trim().match(/\S+/g)||[]).length;
 /* ====================== ARMAZENAMENTO LOCAL ====================== */
 let saveT=null;
 function scheduleSave(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(LSKEY, JSON.stringify(S)); $('#savedState').textContent='rascunho salvo neste navegador'; }catch(e){ $('#savedState').textContent=''; } },500); }
-function migrate(d){ // rascunhos da primeira versão tinham local/supervisor/registro na identificação
+function migrate(d){
+  if(d&&d.ident&&d.mods&&d.mods.E&&/integrador/i.test(d.mods.E.tipo||'')&&!(d.ident.coautores&&d.ident.coautores.length)&&(d.mods.E.equipe||[]).some(r=>r.nome&&r.nome.trim())){
+    d.ident.grupo=true; d.ident.coautores=d.mods.E.equipe.filter(r=>r.nome&&r.nome.trim()).map(r=>({nome:r.nome,matricula:r.matricula||''})); d.mods.E.equipe=[]; }
+  // rascunhos da primeira versão tinham local/supervisor/registro na identificação
   if(d&&d.ident&&d.mods){ const I=d.ident; const A=d.mods.A||{}, B=d.mods.B||{};
     if(A.on){ A.concedente=A.concedente||I.local||A.local||''; A.supervisor=A.supervisor||I.supervisor||''; A.registro=A.registro||I.registro||''; }
     if(B.on){ B.empresa=B.empresa||I.local||B.local||''; B.monitor=B.monitor||I.supervisor||''; B.registro=B.registro||I.registro||''; }
@@ -302,7 +305,8 @@ function field({label, path, type='text', help, ph, rows, req, options, count, m
   const id='f'+(++uid);
   let inp;
   if(type==='textarea') inp=h('textarea',{id,rows:rows||5,placeholder:ph});
-  else if(type==='select') inp=h('select',{id}, (options||[]).map(o=>h('option',{value:o,text:o})));
+  else if(type==='select'){ const cv=getP(path)??''; inp=h('select',{id}, [...((options||[]).includes(cv)? [] : [h('option',{value:'',text:'Selecione…'})]), ...(options||[]).map(o=>h('option',{value:o,text:o}))]);
+    inp.addEventListener('change',()=>render()); }
   else inp=h('input',{id,type,placeholder:ph,min,max,inputmode:type==='number'?'numeric':null});
   const counter = count? h('span',{class:'counter'}) : null;
   const upd = v=>{ if(!counter) return; const n=words(v); counter.textContent=`${n} palavras${count.min?` · ideal ${count.min}–${count.max}`:''}`; counter.className='counter'+(count.min? (n>=count.min&&n<=count.max?' good':(n?' bad':'')):''); };
@@ -388,8 +392,10 @@ const sci=()=>{ const k=sel(); return k.length===1 && k[0]==='E' && /ensino|pesq
 const MOD=()=>S.modo==='modelo';
 // Projeto Integrador como única modalidade: formato próprio (PPC – prática como componente curricular).
 const pi=()=>{ const k=sel(); return k.length===1 && k[0]==='E' && /integrador/i.test(S.mods.E.tipo||''); };
-const camposDe=k=>(k==='E'&&pi())? MODS.E.campos.filter(c=>['tipo','titulo','link'].includes(c.k)) : MODS[k].campos;
-const integrantes=()=>[{nome:S.ident.estudante||'',matricula:S.ident.matricula||''}, ...((S.mods.E.equipe||[]).filter(r=>filled(r.nome)))];
+const piTipo=()=>S.mods.E.on && /integrador/i.test(S.mods.E.tipo||'');
+const camposDe=k=>(k==='E'&&piTipo())? MODS.E.campos.filter(c=>['tipo','titulo','link'].includes(c.k)) : MODS[k].campos;
+const grupo=()=>!!S.ident.grupo;
+const integrantes=()=>[{nome:S.ident.estudante||'',matricula:S.ident.matricula||''}, ...(grupo()? (S.ident.coautores||[]).filter(r=>filled(r.nome)) : [])];
 const coorisPI=()=>(S.pi.coori||[]).filter(r=>filled(r.nome));
 const discPI=()=>(S.pi.disc||[]).filter(r=>filled(r.disciplina)||filled(r.conteudo)||filled(r.onde));
 const PI_ETAPAS=[
@@ -422,7 +428,8 @@ function apProdSug(){ const c=(S.ident.curso||'').toLowerCase();
   return 'Especificações do produto, protótipo ou intervenção'; }
 function apAnLista(){
   const L='ABCDEFGHIJKLMNOPQRSTUVWXYZ', out=[]; let a=0, x=0;
-  if(pi()){ out.push({tipo:'APÊNDICE',rotulo:'Apêndice '+L[a++],titulo:'Participação individual dos integrantes',padrao:'part'});
+  if(pi()||(grupo()&&integrantes().length>1)) out.push({tipo:'APÊNDICE',rotulo:'Apêndice '+L[a++],titulo:'Participação individual dos integrantes',padrao:'part'});
+  if(pi()){
     out.push({tipo:'APÊNDICE',rotulo:'Apêndice '+L[a++],titulo:'Ficha de avaliação da banca',padrao:'ficha'});
     if(S.pi.apProduto) out.push({tipo:'APÊNDICE',rotulo:'Apêndice '+L[a++],titulo:filled(S.pi.apTitulo)?S.pi.apTitulo.trim():apProdSug(),padrao:'prod'}); }
   (S.apendices||[]).filter(r=>filled(r.titulo)||filled(r.descricao)).forEach(r=>out.push({tipo:'APÊNDICE',rotulo:'Apêndice '+L[a++],titulo:r.titulo,descricao:r.descricao}));
@@ -485,8 +492,8 @@ function outline(){
 /* ====================== ETAPAS ====================== */
 const identReq=['estudante','matricula','campus','curso','cidade','ano','orientador','inicio','fim','ch'];
 const STEPS=[
-  {t:'Identificação', s:'Capa, folha de rosto, orientação', st:()=>ratio(identReq.map(k=>S.ident[k])), r:stepIdent},
   {t:'Modalidades e título', s:'Dados da prática · formulário de identificação', st:()=>{const k=sel(); if(!k.length) return 'empty'; return ratio([S.ident.titulo,...(pi()?[S.pi.turma,S.pi.anoLetivo,S.pi.ancora]:[]),...k.flatMap(x=>[...camposDe(x).filter(c=>c.req).map(c=>S.mods[x][c.k]), ...(k.length>1?[S.mods[x].ch,S.mods[x].inicio,S.mods[x].fim]:[])])]); }, r:stepMods},
+  {t:'Identificação', s:'Autoria, curso, orientação', st:()=>ratio(identReq.map(k=>S.ident[k])), r:stepIdent},
   {t:'Introdução', s:()=>(sci()||pi())?'Seção 1 · contexto, objetivos, justificativa':'Seção 1', st:()=>ratio((sci()||pi())?[S.introducao,S.objetivos,S.carac.E[1],S.estrutura]:[S.introducao]), show:()=>!MOD(), r:stepIntro},
   {t:()=>pi()?'Articulação interdisciplinar':sci()?'Referencial teórico':'Caracterização', s:'Seção 2', st:()=>{const k=sel(); if(!k.length) return 'na'; if(pi()) return ratio([S.pi.articTexto, discPI().length>0]); if(sci()) return ratio([S.refIntro||S.ref.some(x=>filled(x.texto))]); return ratio(k.flatMap(x=>S.carac[x])); }, show:()=>!MOD(), r:stepCarac},
   {t:'Metodologia', s:'Seção 3', show:()=>sci()&&!MOD(), st:()=>ratio([S.metIntro||S.met.some(x=>filled(x.texto))]), r:stepMet},
@@ -536,33 +543,46 @@ function tabEditor(key){
   return h('div',{class:'stack',style:'gap:8px'},
     h('div',{class:'lbl',style:'font-size:.88rem',text:'Tabelas e quadros desta parte (opcional)'}),
     h('p',{class:'help',text:'Tabela é para dados numéricos (bordas laterais abertas); quadro é para informações em texto (todas as bordas). Cole os dados com uma linha por linha da tabela e as colunas separadas por ponto e vírgula; a primeira linha é o cabeçalho. Se deixar os dados em branco, o Word sai com uma tabela vazia para você preencher.'}),
-    rowsEditor(`tabs.${key}`,[{key:'tipo',label:'Tipo',type:'select',options:['Tabela','Quadro'],w:'12%'},{key:'titulo',label:'Título',w:'28%',ph:'Ex.: Taxa de queima por formulação'},{key:'dados',label:'Dados (opcional)',type:'textarea',ph:'Amostra; Massa (g); Tempo (s)\n1; 23,3; 21\n2; 24,5; 21'},{key:'fonte',label:'Fonte',w:'18%',ph:'Autoria própria ('+(S.ident.ano||new Date().getFullYear())+')'}],()=>({tipo:'Tabela',titulo:'',dados:'',fonte:''}),{empty:true,add:'+ Adicionar tabela ou quadro'}));
+    rowsEditor(`tabs.${key}`,[{key:'tipo',label:'Tipo',type:'select',options:['Tabela','Quadro'],w:'12%'},{key:'titulo',label:'Título',w:'28%',ph:'Ex.: Massa e tempo de queima por amostra'},{key:'dados',label:'Dados (opcional)',type:'textarea',ph:'Amostra; Massa (g); Tempo (s)\n1; 23,3; 21\n2; 24,5; 21'},{key:'fonte',label:'Fonte',w:'18%',ph:'Autoria própria ('+(S.ident.ano||new Date().getFullYear())+')'}],()=>({tipo:'Tabela',titulo:'',dados:'',fonte:''}),{empty:true,add:'+ Adicionar tabela ou quadro'}));
 }
 function stepIdent(){
-  let confirmBox=null;
+  if(grupo() && !(S.ident.coautores||[]).length) S.ident.coautores=[{nome:'',matricula:''}];
+  if(pi()) (S.examinadores||[]).forEach(r=>{ if(!filled(r.nome) && /^Instituto Federal/.test(r.instituicao||'')) r.instituicao=''; });
   const banca = S.ident.banca? h('div',{class:'stack',style:'gap:12px'},
       field({label:'Data da apresentação',path:'ident.dataDefesa',type:'date',help:'Opcional. Se ficar em branco, a folha sai com "Aprovado em: ___/___/____".'}),
       h('div',{class:'lbl',text:'Examinadores(as)'}),
       h('p',{class:'help',text:'O orientador(a) e o coorientador(a) entram na banca automaticamente. Informe aqui os demais membros.'}),
       rowsEditor('examinadores',[{key:'nome',label:'Nome (com titulação)',w:'45%',ph:'Ex.: Prof. Me. Nome Sobrenome'},{key:'instituicao',label:'Instituição'}],()=>({nome:'',instituicao:'Instituto Federal de Educação, Ciência e Tecnologia do Rio Grande do Norte'}),{add:'+ Adicionar examinador(a)'})) : null;
+  return [...head('Etapa 2 · Elementos pré-textuais','Identificação', MOD()? 'Estes dados preenchem a capa, a folha de rosto, o termo de validação (ou a folha de aprovação) e o formulário de identificação do modelo.' : 'Estes dados preenchem automaticamente a capa, a folha de rosto, o termo de validação (ou a folha de aprovação) e o formulário de identificação, no fim do relatório. Você digita uma vez só.'),
+    h('div',{class:'stack'},
+      h('div',{class:'card'}, h('h3',{class:'sub',text:'Autoria'}),
+        checkbox('chkGrupo',['Relatório em grupo (mais de um autor)', pi()? 'No Projeto Integrador, o relatório costuma ser do grupo. Todos os nomes saem na capa, na folha de rosto, no termo e no formulário de identificação, e cada integrante registra a sua participação no Apêndice A, porque a nota é individual.' : 'Marque se o relatório foi escrito por mais de um estudante, como num projeto em equipe. Todos os nomes saem na capa, na folha de rosto, no termo e no formulário de identificação, e cada integrante registra a sua participação em apêndice, porque a nota é individual (art. 6º).'],'ident.grupo'),
+        h('div',{class:'grid2'},
+          field({label:grupo()?'Nome completo (autor/a 1)':'Nome completo',path:'ident.estudante',req:1,ph:'Como consta no SUAP'}),
+          field({label:'Matrícula',path:'ident.matricula',req:1})),
+        grupo()? h('div',{class:'stack',style:'gap:8px'}, h('div',{class:'lbl',text:'Demais autores(as)'}),
+          rowsEditor('ident.coautores',[{key:'nome',label:'Nome completo',w:'60%'},{key:'matricula',label:'Matrícula'}],()=>({nome:'',matricula:''}),{add:'+ Adicionar autor(a)'})) : null),
+      h('div',{class:'card'}, h('h3',{class:'sub',text:'Curso'}),
+        h('div',{class:'grid2'},
+          field({label:'Campus',path:'ident.campus',req:1,ph:'Ex.: Natal-Central'}),
+          field({label:'Curso',path:'ident.curso',req:1,ph:'Ex.: Edificações',help:'Só o nome. O texto "Técnico de Nível Médio em … na forma Integrada" é montado automaticamente.'}),
+          field({label:'Cidade',path:'ident.cidade',req:1}),
+          field({label:'Ano de entrega',path:'ident.ano',req:1,type:'number'}))),
+      IDENT_REST(banca))];
+}
+function modoCard(){
   const modo=h('fieldset',{class:'card modo'}, h('legend',{class:'lbl',text:'Quem está usando o formulário?'}),
     h('div',{class:'mods'}, [['estudante','Estudante','Vou escrever o meu relatório aqui e gerar o .docx no fim.'],['modelo','Professor(a) orientador(a)','Vou gerar um modelo em Word para o meu orientando, com a identificação preenchida e as orientações da modalidade dele.']].map(([v,b,sm])=>{
       const r=h('input',{type:'radio',name:'modo',id:'modo_'+v,value:v}); r.checked=(S.modo||'estudante')===v;
       r.addEventListener('change',()=>{ S.modo=v; scheduleSave(); render(); });
       return h('label',{class:'mod',for:'modo_'+v}, r, h('span',{}, h('b',{text:b}), h('small',{text:sm}))); })),
-    MOD()? h('p',{class:'help',style:'margin:0',text:'Preencha os dados que você já tem (os que ficarem em branco saem destacados em amarelo para o estudante completar), escolha a modalidade e, na etapa Estrutura do modelo, as seções e os elementos opcionais. O estudante recebe só o arquivo .docx.'}) : null);
-  return [...head('Etapa 1 · Elementos pré-textuais','Identificação', MOD()? 'Estes dados preenchem a capa, a folha de rosto, o termo de validação (ou a folha de aprovação) e o formulário de identificação do modelo.' : 'Estes dados preenchem automaticamente a capa, a folha de rosto, o termo de validação (ou a folha de aprovação) e o formulário de identificação, no fim do relatório. Você digita uma vez só.'),
-    modo,
-    h('div',{class:'note info',style:'margin-bottom:16px'}, 'Quer ver como funciona antes? ', h('button',{type:'button',onclick:(e)=>{ if(confirmBox) return; confirmBox=h('div',{class:'confirm'}, h('span',{text:'Isso substitui o que estiver preenchido por um exemplo fictício. Continuar?'}), h('button',{type:'button',class:'primary',onclick:()=>{ S=merge(blankState(),EXEMPLO); scheduleSave(); render(); toast('Exemplo carregado. Lembre-se de substituir pelos seus dados.'); }},'Carregar exemplo'), h('button',{type:'button',onclick:()=>{confirmBox.remove();confirmBox=null;}},'Cancelar')); e.target.closest('.note').after(confirmBox); }},'Carregar exemplo fictício'), ' ', clearButton()),
-    h('div',{class:'stack'},
-      h('div',{class:'card'}, h('h3',{class:'sub',text:'Estudante e curso'}),
-        h('div',{class:'grid2'},
-          field({label:'Nome completo',path:'ident.estudante',req:1,ph:'Como consta no SUAP'}),
-          field({label:'Matrícula',path:'ident.matricula',req:1}),
-          field({label:'Campus',path:'ident.campus',req:1,ph:'Ex.: Natal-Central'}),
-          field({label:'Curso',path:'ident.curso',req:1,ph:'Ex.: Edificações',help:'Só o nome. O texto "Técnico de Nível Médio em … na forma Integrada" é montado automaticamente.'}),
-          field({label:'Cidade',path:'ident.cidade',req:1}),
-          field({label:'Ano de entrega',path:'ident.ano',req:1,type:'number'}))),
+    MOD()? h('p',{class:'help',style:'margin:0',text:'Escolha a modalidade do estudante, preencha os dados que você já tem (os que ficarem em branco saem destacados em amarelo para o estudante completar) e, na etapa Estrutura do modelo, as seções e os elementos opcionais. O estudante recebe só o arquivo .docx.'}) : null);
+  let confirmBox=null;
+  return [modo,
+    h('div',{class:'note info',style:'margin-bottom:16px'}, 'Quer ver como funciona antes? ', h('button',{type:'button',onclick:(e)=>{ if(confirmBox) return; confirmBox=h('div',{class:'confirm'}, h('span',{text:'Isso substitui o que estiver preenchido por um exemplo fictício. Continuar?'}), h('button',{type:'button',class:'primary',onclick:()=>{ S=merge(blankState(),EXEMPLO); scheduleSave(); render(); toast('Exemplo carregado. Lembre-se de substituir pelos seus dados.'); }},'Carregar exemplo'), h('button',{type:'button',onclick:()=>{confirmBox.remove();confirmBox=null;}},'Cancelar')); e.target.closest('.note').after(confirmBox); }},'Carregar exemplo fictício'), ' ', clearButton())];
+}
+function IDENT_REST(banca){
+  return h('div',{class:'stack'},
       h('div',{class:'card'}, h('h3',{class:'sub',text:'Orientação'}),
         h('div',{class:'grid2'},
           field({label:'Orientador(a)',path:'ident.orientador',req:1,ph:'Nome completo',help:'Docente do IFRN em exercício no seu campus (art. 5º). Na prática combinada com orientadores diferentes, este é o orientador da primeira atividade; os demais são informados na etapa Modalidades.'}),
@@ -575,21 +595,20 @@ function stepIdent(){
         checkbox('chkBanca',['Houve apresentação pública com banca examinadora','A apresentação é facultativa (art. 6º, § 2º). Marque se ela aconteceu: o relatório sai com a folha de aprovação da banca no lugar do termo de validação.'],'ident.banca'),
         pi()? null : banca),
       h('div',{class:'card'}, h('h3',{class:'sub',text:'Período e carga horária'}),
-        h('p',{class:'help',text:'Se a prática for combinada, informe o período e a carga horária totais. A divisão por modalidade é feita na próxima etapa.'}),
+        h('p',{class:'help',text:'Se a prática for combinada, informe o período e a carga horária totais. A divisão por modalidade fica na etapa Modalidades e título.'}),
         h('div',{class:'grid2'},
           field({label:'Início',path:'ident.inicio',type:'date',req:1}),
           field({label:'Término',path:'ident.fim',type:'date',req:1}),
           field({label:'Carga horária total (h)',path:'ident.ch',type:'number',req:1,min:0,help:'Conforme a carga horária de prática profissional definida no PPC do seu curso.'}),
-          pi()? null : field({label:'Jornada semanal (h)',path:'ident.jornada',type:'number',min:0})))
-    )];
+          pi()? null : field({label:'Jornada semanal (h)',path:'ident.jornada',type:'number',min:0}))));
 }
 
 function piCard(){
   return h('div',{class:'stack',style:'gap:14px;border-top:1px solid var(--line);padding-top:14px'},
     h('div',{class:'lbl',text:'Projeto Integrador'}),
-    h('p',{class:'help',text:'O PI tem formato próprio: articulação interdisciplinar, desenvolvimento pelas etapas do PPC (intenção, planejamento, execução, acompanhamento, culminância e avaliação), registro das orientações, participação individual e ficha da banca.'}),
+    h('p',{class:'help',text: pi()? 'O PI tem formato próprio: articulação interdisciplinar, desenvolvimento pelas etapas do PPC (intenção, planejamento, execução, acompanhamento, culminância e avaliação), registro das orientações, participação individual e ficha da banca. Os integrantes do grupo são informados na Identificação, em Autoria.' : 'Na prática combinada, o relatório segue o formato padrão; estes dados do Projeto Integrador entram na caracterização e no formulário de identificação.'}),
     h('div',{class:'grid2'},
-      field({label:'Turma',path:'pi.turma',req:1,ph:'Ex.: 3º ano A – 1.4401.3A'}),
+      field({label:'Turma',path:'pi.turma',req:1,ph:'Ex.: 3º ano A'}),
       field({label:'Ano letivo',path:'pi.anoLetivo',req:1,type:'number'}),
       field({label:'Período no ano letivo',path:'pi.periodoLetivo',ph:'Ex.: 2º e 3º bimestres',help:'O PI começa e termina no mesmo ano letivo.'}),
       field({label:'Disciplina âncora',path:'pi.ancora',req:1,ph:'Ex.: Programação para Internet',help:'Disciplina do núcleo tecnológico que ancora o projeto, conforme o PPC (art. 27).'}),
@@ -604,22 +623,19 @@ function stepMods(){
     cb.addEventListener('change',()=>{ S.mods[k].on=cb.checked; scheduleSave(); render(); });
     return h('label',{class:'mod',for:'mod'+k}, cb, h('span',{}, h('span',{class:'tag',text:`Bloco ${k} · ${MODS[k].inciso}`}), h('b',{text:MODS[k].nome}), h('small',{text:MODS[k].ex})));
   }));
-  const ks=sel(); const out=[...head('Etapa 2 · Art. 3º da Resolução 25/2019','Modalidades e título','Marque a modalidade da sua prática e preencha os dados dela. Se você combinou mais de uma (art. 3º, caput), marque todas: cada uma ganha os seus próprios dados, uma subseção de caracterização e uma linha no formulário de identificação, com a carga horária de cada atividade.'), list];
+  const ks=sel(); const out=[...head('Etapa 1 · Art. 3º da Resolução 25/2019','Modalidades e título','Comece dizendo quem está usando o formulário. Depois, marque a modalidade da prática e preencha os dados dela. Se você combinou mais de uma (art. 3º, caput), marque todas: cada uma ganha os seus próprios dados, uma subseção de caracterização e uma linha no formulário de identificação, com a carga horária de cada atividade.'), ...modoCard(), h('h3',{class:'sub',style:'margin:8px 0 12px',text:'Modalidade da prática profissional'}), list];
   if(ks.length){
     out.push(h('div',{class:'stack',style:'margin-top:20px'}, ks.map(k=>h('div',{class:'card'},
       h('h3',{class:'sub'}, h('span',{class:'num',text:'Bloco '+k}), 'Dados – '+MODS[k].nome),
       h('div',{class:'grid2'}, camposDe(k).map(c=>field({label:c.l,path:`mods.${k}.${c.k}`,type:c.type||'text',options:c.opts,ph:c.ph,help:c.help,req:c.req}))),
-      k==='E'&&pi()? piCard() : null,
-      k==='E'? h('div',{class:'stack',style:'gap:8px'}, h('div',{class:'lbl',text:pi()?'Demais integrantes do grupo':'Demais integrantes da equipe'}),
-        h('p',{class:'help',text:pi()? 'Liste os colegas do grupo (você, na Identificação, é o primeiro nome). No Projeto Integrador, o relatório é do grupo: todos os nomes saem na capa e na folha de rosto, e a participação de cada um fica registrada no Apêndice A, porque a nota é individual.' : 'Opcional. Se o projeto foi feito em equipe, liste os colegas (você já está identificado). O relatório continua individual: descreva nas próximas etapas a sua participação e a sua análise.'}),
-        rowsEditor('mods.E.equipe',[{key:'nome',label:'Nome',w:'42%'},{key:'matricula',label:'Matrícula',w:'22%'},{key:'funcao',label:'Função no projeto',ph:'Ex.: bolsista, voluntário(a)'}],()=>({nome:'',matricula:'',funcao:''}))) : null,
+      k==='E'&&piTipo()? piCard() : null,
       ks.length>1? h('div',{class:'grid2'}, field({label:'Início',path:`mods.${k}.inicio`,type:'date'}), field({label:'Término',path:`mods.${k}.fim`,type:'date'}), field({label:'Carga horária desta atividade (h)',path:`mods.${k}.ch`,type:'number',min:0}),
         multiOri()? field({label:'Orientador(a) desta atividade',path:`mods.${k}.orientador`,req:1,ph:S.ident.orientador||'Nome completo',help:'Se ficar em branco, vale o orientador(a) informado na Identificação.'}) : null) : null))));
   }
   if(ks.length>1){
     const q=h('select',{id:'mesmoOri'}, ['Sim','Não'].map(o=>h('option',{value:o,text:o}))); q.value=S.ident.mesmoOrientador||'Sim';
     q.addEventListener('change',()=>{ S.ident.mesmoOrientador=q.value; scheduleSave(); render(); });
-    out.splice(4,0,h('div',{class:'card',style:'margin-top:20px'}, h('div',{class:'field'}, h('label',{for:'mesmoOri',text:'As atividades têm o mesmo orientador(a)?'}),
+    out.splice(out.indexOf(list)+2,0,h('div',{class:'card',style:'margin-top:20px'}, h('div',{class:'field'}, h('label',{for:'mesmoOri',text:'As atividades têm o mesmo orientador(a)?'}),
       h('p',{class:'help',text:'Se não, cada atividade recebe o seu orientador(a), e cada um assina o Termo de Validação e avalia a sua atividade (art. 6º, § 1º).'}), q)));
     const soma=ks.reduce((a,k)=>a+(+S.mods[k].ch||0),0);
     const tot=+S.ident.ch||0;
@@ -658,7 +674,7 @@ function stepIntro(){
 
 function stepCarac(){
   const ks=sel(), n=secN();
-  if(!ks.length) return [...head('Etapa 4 · Seção 2','Caracterização do contexto'), h('div',{class:'note'}, 'Escolha a sua modalidade na etapa 2 para ver os campos desta seção. ', h('button',{type:'button',onclick:()=>go(1)},'Ir para Modalidades'))];
+  if(!ks.length) return [...head('Etapa 4 · Seção 2','Caracterização do contexto'), h('div',{class:'note'}, 'Escolha a sua modalidade na etapa 1 para ver os campos desta seção. ', h('button',{type:'button',onclick:()=>go(0)},'Ir para Modalidades'))];
   if(pi()) return stepArtic();
   if(sci()) return [...head(`Etapa 4 · Seção ${n.ref}`,'Referencial teórico','Conceitos, autores e estudos que fundamentam o projeto. Use subseções quando o tema tiver partes distintas.'),
     h('div',{class:'card'},
@@ -778,6 +794,9 @@ function stepResumo(){
           field({label:'Autor da epígrafe',path:'epigrafeAutor',ph:'Ex.: Paulo Freire'}))),
       h('div',{class:'card'}, h('div',{class:'lbl',text:'Lista de abreviaturas e siglas'}), h('p',{class:'help',text:'Opcional. Sai em ordem alfabética. Apague as linhas que não usar.'}),
         rowsEditor('siglas',[{key:'sigla',label:'Sigla',w:'22%'},{key:'sig',label:'Significado'}],()=>({sigla:'',sig:''}))),
+      !pi()&&grupo()&&integrantes().length>1? h('div',{class:'card'}, h('h3',{class:'sub',text:'Participação individual (apêndice)'}),
+        h('p',{class:'help',text:'Relatório em grupo: a nota é individual (art. 6º). Registre as tarefas de cada autor(a) e uma autoavaliação curta; elas saem num quadro, no primeiro apêndice.'}),
+        partEditor(), field({label:'Comentário do grupo sobre a divisão do trabalho (opcional)',path:'pi.partTexto',type:'textarea',rows:3})) : null,
       pi()? h('div',{class:'card'}, h('h3',{class:'sub',text:'Apêndices do Projeto Integrador'}),
         h('p',{class:'help',text:'Apêndice A – Participação individual. A nota do PI é individual, e o nível de participação e envolvimento é um dos critérios do PPC. Registre as tarefas de cada integrante e uma autoavaliação curta. Os nomes vêm da Identificação e da lista do grupo.'}),
         partEditor(),
@@ -799,7 +818,7 @@ function stepModelo(){
   const n=secN(), S1=sci(), ks=sel();
   const num=(label,key,help)=>field({label,path:'modelo.'+key,type:'number',min:0,max:20,help});
   return [...head('Etapa 3 · Modelo para o estudante','Estrutura do modelo','Cada seção do modelo sai com um quadro de ORIENTAÇÃO próprio da modalidade escolhida e com marcações em amarelo onde o estudante deve escrever. Ele apaga os quadros antes de entregar.'),
-    !ks.length? h('div',{class:'note',style:'margin-bottom:16px'}, 'Escolha a modalidade do estudante para que as orientações e as seções correspondam a ela. ', h('button',{type:'button',onclick:()=>go(1)},'Ir para Modalidades')) : null,
+    !ks.length? h('div',{class:'note',style:'margin-bottom:16px'}, 'Escolha a modalidade do estudante para que as orientações e as seções correspondam a ela. ', h('button',{type:'button',onclick:()=>go(0)},'Ir para Modalidades')) : null,
     h('div',{class:'stack'},
       h('div',{class:'card'}, h('h3',{class:'sub',text:'Seções'}),
         pi()? h('p',{class:'help',text:'Projeto Integrador: o modelo sai no formato próprio do PI (introdução 1.1 a 1.4, articulação interdisciplinar, desenvolvimento pelas fases do PPC com quadro de reuniões, produto e resultados, reflexão sobre a prática) e com os apêndices de participação individual, ficha de avaliação da banca e documentação do produto.'}) :
@@ -942,7 +961,7 @@ function gerar(){
   if(!window.docx){ toast('A biblioteca de geração não carregou. Verifique a conexão e recarregue a página.'); return; }
   try{
     const doc=buildDoc();
-    window.docx.Packer.toBlob(doc).then(b=>saveFile(MOD()? `Modelo_Relatorio_PP_${slug(S.ident.estudante)||'estudante'}.docx` : `Relatorio_Pratica_Profissional_${slug(S.ident.estudante)||'estudante'}.docx`, b));
+    window.docx.Packer.toBlob(doc).then(b=>saveFile(MOD()? `Modelo_Relatorio_PP_${slug(S.ident.estudante)||'estudante'}${integrantes().length>1?'_e_outros':''}.docx` : `Relatorio_Pratica_Profissional_${slug(S.ident.estudante)||'estudante'}${integrantes().length>1?'_e_outros':''}.docx`, b));
   }catch(err){ console.error(err); toast('Erro ao gerar o arquivo: '+err.message); }
 }
 function fmtDate(d){ if(!d) return ''; const [y,m,dd]=d.split('-'); return `${dd}/${m}/${y}`; }
@@ -1021,7 +1040,7 @@ function buildDoc(){
   const prof=n=>/^prof/i.test(n)? n : 'Prof.(ª) '+n;
 
   // autores: no PI, todos os integrantes do grupo
-  const autores=()=> PI? integrantes().map((x,i)=>center([filled(x.nome)? t(up(x.nome.trim())) : ph(i===0?'NOME DO(A) INTEGRANTE':'NOME')])) : [nomeEst()];
+  const autores=()=> integrantes().length>1||PI? integrantes().map((x,i)=>center([filled(x.nome)? t(up(x.nome.trim())) : ph(i===0?'NOME DO(A) AUTOR(A)':'NOME')])) : [nomeEst()];
   const piV=(k,label)=> filled(S.pi[k])? t(String(S.pi[k]).trim()) : ph(label);
   const oriRuns=()=>[t('Orientador(a): '), v(I.orientador,'nome do(a) orientador(a)'), ...(filled(S.pi.oriArea)? [t(' ('+S.pi.oriArea.trim()+')')] : MM? [t(' ('), ph('área'), t(')')] : [])];
   const cooriTxt=r=>r.nome.trim()+(filled(r.area)?' ('+r.area.trim()+')':'');
@@ -1037,7 +1056,7 @@ function buildDoc(){
   ] : [
     center([t('INSTITUTO FEDERAL DE EDUCAÇÃO, CIÊNCIA E TECNOLOGIA DO RIO GRANDE DO NORTE – CAMPUS ',{bold:true}), filled(I.campus)? t(up(I.campus.trim()),{bold:true}) : ph('CAMPUS')]),
     center([t(`CURSO TÉCNICO DE NÍVEL MÉDIO EM ${up(cursoNome)} NA FORMA INTEGRADA`,{bold:true})]),
-    ...blank(4), nomeEst(),
+    ...blank(4), ...autores(),
     ...blank(6), center([tituloRun]),
   ];
   const localAno=()=>new Footer({children:[center([filled(I.cidade)?t(up(I.cidade.trim())):ph('CIDADE')]), center([v(I.ano,'ANO')])]});
@@ -1051,7 +1070,7 @@ function buildDoc(){
     natureza([...oriRuns(), t('.')]),
     ...(coorisPI().length? [natureza([t((coorisPI().length>1?'Coorientadores(as): ':'Coorientador(a): ')+coorisPI().map(cooriTxt).join('; ')+'.')])] : []),
   ] : [
-    nomeEst(), ...blank(7), center([tituloRun]), ...blank(3),
+    ...autores(), ...blank(Math.max(3,8-integrantes().length)), center([tituloRun]), ...blank(3),
     naturezaTxt(),
     ...(ORI.length>1? [natureza([t('Orientadores(as): '+ORI.map(o=>(o.nome||'[nome]')+' ('+o.mods.map(nomeMod).join('; ')+')').join('; ')+'.')])] : [natureza([t('Orientador(a): '), v(I.orientador,'nome do(a) orientador(a)'), t('.')])]),
     ...(COO.length? [natureza([t((COO.length>1?'Coorientadores(as): ':'Coorientador(a): ')+COO.join('; ')+'.')])] : []),
@@ -1071,7 +1090,7 @@ function buildDoc(){
       ...blank(1), P([t('Ciência da Coordenação do Curso em ____/____/________.')],{indent:{firstLine:0}}),
       ...assin(t('Nome: ______________________________________'), `Coordenador(a) do Curso Técnico de Nível Médio em ${cursoNome} na forma Integrada`), br());
   } else if(I.banca){ // folha de aprovação
-    pre.push(nomeEst(), ...blank(2), center([tituloRun]), ...blank(2), naturezaTxt(), ...blank(1),
+    pre.push(...autores(), ...blank(2), center([tituloRun]), ...blank(2), naturezaTxt(), ...blank(1),
       P([t(filled(I.dataDefesa)? `Apresentado em ${fmtDate(I.dataDefesa)}.` : 'Aprovado em: ____/____/________.')],{indent:{firstLine:0}}),
       ...(filled(I.dataDefesa)? [P([t('Resultado: (   ) Aprovado(a)     (   ) Reprovado(a)')],{indent:{firstLine:0}})] : []),
       ...blank(1), center([t('BANCA EXAMINADORA',{bold:true})]),
@@ -1082,13 +1101,13 @@ function buildDoc(){
   } else { // termo de validação
     pre.push(HC(ORI.length>1?'TERMO DE VALIDAÇÃO DO RELATÓRIO PELOS(AS) ORIENTADORES(AS)':'TERMO DE VALIDAÇÃO DO RELATÓRIO PELO(A) ORIENTADOR(A)',false),
       ...GB(['Esta folha é preenchida e assinada pelo(a) orientador(a) depois de avaliar o relatório (art. 6º da Resolução nº 25/2019-CONSUP). Não a preencha; apenas confira o seu nome e a matrícula.']),
-      nomeEst(), center([tituloRun]), ...blank(1),
+      ...autores(), center([tituloRun]), ...blank(1),
       P([t(`${ORI.length>1?'Declaramos que analisamos':'Declaro que analisei'} o presente Relatório Final de Prática Profissional, desenvolvido ${modLabel} ${modsTxt}, no período de ${periodo}, com carga horária total de `), v(I.ch,'___'), t(` horas, e que o ${ORI.length>1?'consideramos':'considero'} em conformidade com o Plano de Atividades deferido, com a Regulamentação da Prática Profissional Discente do IFRN (Resolução nº 25/2019-CONSUP) e com o Projeto Pedagógico do Curso.`)]),
       ...blank(1), P([t('Situação: (   ) Aprovado(a)     (   ) Reprovado(a)     (   ) Devolvido para ajustes')],{indent:{firstLine:0}}),
       P([t('Data da validação: ____/____/________')],{indent:{firstLine:0}}),
       ...ORI.flatMap(o=>assin(filled(o.nome)?t(prof(o.nome)):ph('Orientador(a)'), 'Orientador(a) – IFRN'+(filled(I.campus)?', Campus '+I.campus.trim():'')+(ORI.length>1?' – '+o.mods.map(nomeMod).join('; '):''))),
       ...COO.flatMap(c=>assin(t(prof(c)),'Coorientador(a)')),
-      ...assin(filled(I.estudante)?t(I.estudante.trim()):ph('Estudante'), 'Estudante – Matrícula '+(I.matricula||'[nº]')),
+      ...integrantes().flatMap((x,i)=>assin(filled(x.nome)?t(x.nome.trim()):ph(i?'Autor(a)':'Estudante'), (integrantes().length>1?'Autor(a)':'Estudante')+' – Matrícula '+(filled(x.matricula)?x.matricula.trim():'[nº]'))),
       ...blank(1), P([t('Ciência da Coordenação do Curso em ____/____/________.')],{indent:{firstLine:0}}),
       ...assin(t('Nome: ______________________________________'), `Coordenador(a) do Curso Técnico de Nível Médio em ${cursoNome} na forma Integrada`), br());
   }
@@ -1204,7 +1223,7 @@ function buildDoc(){
   apAnLista().forEach(x=>{
     T.push(br(), HC(`${up(x.rotulo)} – ${up(filled(x.titulo)?x.titulo.trim():'[título]')}`));
     if(x.padrao==='part'){
-      T.push(...GB(['Uma linha por integrante: as principais tarefas e responsabilidades e uma autoavaliação curta (contribuição, envolvimento e o que faria diferente). A nota do PI é individual, e o nível de participação e envolvimento é um dos critérios da banca.']));
+      T.push(...GB(['Uma linha por integrante: as principais tarefas e responsabilidades e uma autoavaliação curta (contribuição, envolvimento e o que faria diferente). '+(PI?'A nota do PI é individual, e o nível de participação e envolvimento é um dos critérios da banca.':'A nota da prática profissional é individual (art. 6º).')]));
       T.push(P([t(`O Quadro ${qn+1} apresenta a divisão de tarefas e a autoavaliação de cada integrante do grupo.`)]), caption('Participação individual dos integrantes'));
       const pa=integrantes().map((x,i)=>{ const nm=(x.nome||'').trim(); const r=(S.pi.participacao||[]).find(p=>p.nome===nm)||(S.pi.participacao||[])[i]||{}; return {nome:nm,tarefas:r.tarefas||'',auto:r.auto||''}; });
       while(MM && pa.length<4) pa.push({nome:'',tarefas:'',auto:''});
@@ -1244,7 +1263,7 @@ function buildDoc(){
 
   // formulário de identificação (NBR 10719, pós-textual)
   T.push(br(), HC('FORMULÁRIO DE IDENTIFICAÇÃO'));
-  const idRows=[['Título e subtítulo',t(filled(I.titulo)?I.titulo.trim()+(filled(I.subtitulo)?': '+I.subtitulo.trim():''):'',{size:20})],['Tipo de relatório',t('Relatório Final de Prática Profissional',{size:20})],['Autor(a)',small(I.estudante,'nome')],['Matrícula',small(I.matricula,'nº')],['Curso',t(`Técnico de Nível Médio em ${cursoNome} na forma Integrada`,{size:20})],
+  const idRows=[['Título e subtítulo',t(filled(I.titulo)?I.titulo.trim()+(filled(I.subtitulo)?': '+I.subtitulo.trim():''):'',{size:20})],['Tipo de relatório',t('Relatório Final de Prática Profissional',{size:20})],...(integrantes().length>1? [['Autores(as) – matrícula',t(integrantes().map(x=>(filled(x.nome)?x.nome.trim():'[nome]')+' ('+(filled(x.matricula)?x.matricula.trim():'[nº]')+')').join('; '),{size:20})]] : [['Autor(a)',small(I.estudante,'nome')],['Matrícula',small(I.matricula,'nº')]]),['Curso',t(`Técnico de Nível Médio em ${cursoNome} na forma Integrada`,{size:20})],
     ['Instituição',t('Instituto Federal de Educação, Ciência e Tecnologia do Rio Grande do Norte – Campus '+(I.campus||'[campus]'),{size:20})],...(multiOri()?[]:[['Orientador(a)',small(I.orientador,'orientador(a)')]]),...(COO.length?[[COO.length>1?'Coorientadores(as)':'Coorientador(a)',t(COO.join('; '),{size:20})]]:[]),
     ['Período de realização',t(periodo,{size:20})],['Carga horária total',t(`${I.ch||'[___]'} horas`+(filled(I.jornada)?` (jornada de ${I.jornada} h/semana)`:''),{size:20})]];
   const qrows=idRows.map(([a,c])=>[{content:a,opts:{bold:true}},{content:c}]);
@@ -1323,18 +1342,41 @@ function buildDoc(){
 
 /* ====================== EXEMPLO FICTÍCIO ====================== */
 const EXEMPLO={
-  ident:{estudante:'Ana Beatriz Lima (exemplo)',matricula:'20221011100000',campus:'Natal-Central',curso:'Edificações',cidade:'Natal',ano:String(new Date().getFullYear()),
-    titulo:'Estágio em gerenciamento de obras na Construtora Exemplo Ltda.',subtitulo:'',area:'gerenciamento de obras',orientador:'Carlos Eduardo Menezes (exemplo)',
+  modo:'estudante',
+  ident:{estudante:'Ana Beatriz Lima (exemplo)',matricula:'20221011100000',campus:'Natal-Central',curso:'Edificações',cidade:'Natal',ano:'2026',
+    titulo:'Estágio em execução de obras na Construtora Exemplo Ltda.',subtitulo:'acompanhamento de um edifício residencial multifamiliar',area:'execução de obras',orientador:'Carlos Eduardo Menezes (exemplo)',
     inicio:'2026-03-02',fim:'2026-07-31',ch:'400',jornada:'20'},
-  mods:{A:{on:true,tipo:'Não obrigatório',concedente:'Construtora Exemplo Ltda., Natal/RN',supervisor:'Eng.ª Paula Freitas (exemplo), engenheira civil',registro:'Termo de Compromisso nº 000/2026',inicio:'',fim:'',ch:''}},
-  carac:{A:['A Construtora Exemplo Ltda. é uma empresa de pequeno porte do ramo da construção civil, com sede em Natal/RN. O estágio é obrigatório, conforme o PPC do curso.','Fundada em 2010, a empresa atua em obras residenciais multifamiliares de padrão médio na Grande Natal.','O estágio ocorreu no setor de execução de obras, com equipe de um engenheiro, dois mestres de obras e cerca de 40 operários.','A supervisão foi feita pela engenheira responsável pela obra, com reuniões semanais de planejamento.']},
-  introducao:'Este relatório apresenta as atividades desenvolvidas no estágio supervisionado realizado na Construtora Exemplo Ltda., entre março e julho de 2026, com carga horária de 400 horas.\nO objetivo geral foi acompanhar a execução de uma obra residencial multifamiliar, aplicando os conhecimentos de leitura de projetos, orçamento e controle tecnológico de materiais.',
-  plano:[{atividade:'Leitura e interpretação de projetos arquitetônicos e estruturais',situacao:'Realizada',ch:'80',obs:''},{atividade:'Acompanhamento da concretagem de lajes',situacao:'Realizada',ch:'120',obs:''},{atividade:'Levantamento de quantitativos',situacao:'Realizada parcialmente',ch:'60',obs:'Parte do levantamento foi feita pelo setor de orçamento.'}],
-  descricao:[{titulo:'Leitura de projetos',texto:'Durante as primeiras semanas, foram analisadas as pranchas do projeto arquitetônico e estrutural, com apoio da supervisora.'}],
-  teoria:[{disciplina:'Desenho Técnico e Arquitetônico',aplicacao:'Leitura de plantas, cortes e detalhes construtivos.'},{disciplina:'Materiais de Construção',aplicacao:'Recebimento do concreto usinado e moldagem de corpos de prova.'}],
-  desafios:'A principal dificuldade foi conciliar o horário do estágio com as aulas, resolvida com um cronograma combinado com a supervisora.\nO uso correto dos EPIs e a comunicação com a equipe de obra foram aprendizagens importantes.',
-  figs:{desc_0:[{titulo:'Leitura de projeto na obra',fonte:'Acervo próprio (2026)'}]},
-  palavras:'estágio; edificações; acompanhamento de obras',
+  mods:{A:{on:true,tipo:'Obrigatório',concedente:'Construtora Exemplo Ltda., Natal/RN',supervisor:'Paula Freitas (exemplo), engenheira civil',registro:'Termo de Compromisso nº 000/2026',inicio:'',fim:'',ch:''}},
+  carac:{A:[
+    'A Construtora Exemplo Ltda. é uma empresa de pequeno porte do ramo da construção civil, com sede em Natal/RN, que atua na incorporação e na execução de edifícios residenciais. O estágio foi obrigatório, conforme o Projeto Pedagógico do Curso Técnico de Nível Médio em Edificações.',
+    'Fundada em 2010, a empresa executa obras residenciais multifamiliares de padrão médio na Região Metropolitana de Natal. A sua atuação envolve planejamento, execução e controle de obras, áreas diretamente relacionadas ao perfil profissional do técnico em Edificações.',
+    'O estágio ocorreu no setor de execução de obras, em um canteiro com um engenheiro residente, dois mestres de obras, um técnico de segurança do trabalho e cerca de 40 operários. A obra acompanhada foi um edifício de 8 pavimentos em estrutura de concreto armado. O uso de equipamentos de proteção individual era obrigatório em todo o canteiro.',
+    'A supervisão foi feita pela engenheira residente, que acompanhava as atividades diariamente e fazia reuniões semanais de planejamento com a equipe. A cada mês, a estagiária apresentava um relatório parcial ao orientador do IFRN.']},
+  introducao:'Este relatório apresenta as atividades do estágio obrigatório realizado na Construtora Exemplo Ltda., em Natal/RN, de março a julho de 2026, com carga horária de 400 horas, como parte da prática profissional do Curso Técnico de Nível Médio em Edificações na forma Integrada do IFRN.\nO objetivo geral foi acompanhar a execução de um edifício residencial multifamiliar, aplicando os conhecimentos do curso. Os objetivos específicos foram: interpretar projetos arquitetônicos e estruturais; acompanhar a concretagem de lajes e o controle tecnológico do concreto; e auxiliar no levantamento de quantitativos de materiais.\nA experiência permitiu vivenciar a rotina de um canteiro de obras e relacionar a teoria vista em sala com a prática profissional, em consonância com o perfil de conclusão do curso.\nAlém desta introdução, o relatório apresenta a caracterização da empresa (seção 2), as atividades desenvolvidas e os resultados (seção 3) e as considerações finais (seção 4).',
+  plano:[
+    {atividade:'Leitura e interpretação de projetos arquitetônicos e estruturais',situacao:'Realizada',ch:'80',obs:''},
+    {atividade:'Acompanhamento da concretagem de lajes e do controle tecnológico do concreto',situacao:'Realizada',ch:'160',obs:''},
+    {atividade:'Levantamento de quantitativos de materiais',situacao:'Realizada parcialmente',ch:'100',obs:'Parte do levantamento ficou com o setor de orçamento da empresa.'},
+    {atividade:'Acompanhamento das rotinas de segurança do trabalho',situacao:'Realizada',ch:'60',obs:''}],
+  descricao:[
+    {titulo:'Leitura e interpretação de projetos',texto:'Nas primeiras semanas, a estagiária analisou as pranchas dos projetos arquitetônico e estrutural do edifício, com o apoio da supervisora. Foram conferidas cotas, níveis e detalhes de armação, e as dúvidas eram registradas para discussão nas reuniões semanais.',conhecimentos:'Os conteúdos de Desenho Técnico e Arquitetônico foram essenciais para interpretar plantas, cortes e detalhes construtivos.'},
+    {titulo:'Concretagem de lajes e controle tecnológico',texto:'A estagiária acompanhou a concretagem de quatro lajes, conferindo as fôrmas, o escoramento e a armação antes do lançamento do concreto. No recebimento do concreto usinado, participou do ensaio de abatimento do tronco de cone e da moldagem de corpos de prova, conforme a NBR 12655 (ABNT, 2022).',conhecimentos:'Foram aplicados os conteúdos de Materiais de Construção e de Tecnologia das Construções.'},
+    {titulo:'Levantamento de quantitativos',texto:'A partir dos projetos, a estagiária calculou o volume de concreto e a área de fôrmas de dois pavimentos, em planilha eletrônica. Os valores foram conferidos pelo setor de orçamento, que concluiu o levantamento dos demais pavimentos.',conhecimentos:'Foram aplicados os conteúdos de Orçamento de Obras e de Informática Aplicada.'}],
+  resultados:'Ao longo do estágio, a estagiária acompanhou a concretagem de quatro lajes e participou da moldagem de 48 corpos de prova. Também elaborou uma planilha de quantitativos de concreto e fôrmas, adotada pela equipe para conferir os pedidos de concreto usinado.\nComo melhoria, propôs um checklist de liberação de laje para concretagem, que passou a ser usado pela equipe de execução.',
+  desafios:'A principal dificuldade foi conciliar o horário do estágio com as aulas, resolvida com um cronograma combinado com a supervisora.\nO estágio desenvolveu a comunicação com a equipe de obra e a atenção às normas de segurança, especialmente o uso correto dos EPIs, conforme a NR 18 (BRASIL, 2020).',
+  teoria:[
+    {disciplina:'Desenho Técnico e Arquitetônico',aplicacao:'Leitura de plantas, cortes e detalhes construtivos.'},
+    {disciplina:'Materiais de Construção',aplicacao:'Recebimento do concreto usinado e moldagem de corpos de prova.'},
+    {disciplina:'Orçamento de Obras',aplicacao:'Levantamento de quantitativos de concreto e fôrmas.'},
+    {disciplina:'Segurança do Trabalho',aplicacao:'Uso de EPIs e acompanhamento das rotinas de segurança do canteiro.'}],
+  teoriaTexto:'A formação no curso deu a base para as atividades. O que faltou, como o uso do software de orçamento da empresa, foi aprendido com a equipe durante o estágio.',
+  consideracoes:'Os objetivos do estágio foram alcançados: a estagiária interpretou projetos, acompanhou a execução de estruturas de concreto armado e contribuiu com o levantamento de quantitativos.\nA experiência confirmou o interesse pela área de execução de obras e mostrou a importância do controle tecnológico dos materiais. Como sugestão à empresa, recomenda-se manter o checklist de liberação de lajes nas próximas obras.',
+  resumo:'Este relatório apresenta o estágio obrigatório realizado na Construtora Exemplo Ltda., em Natal/RN, de março a julho de 2026, com carga horária de 400 horas, como parte da prática profissional do Curso Técnico de Nível Médio em Edificações do IFRN. O objetivo foi acompanhar a execução de um edifício residencial multifamiliar em concreto armado. As principais atividades foram a leitura e a interpretação de projetos arquitetônicos e estruturais, o acompanhamento da concretagem de lajes e do controle tecnológico do concreto, o levantamento de quantitativos de materiais e o acompanhamento das rotinas de segurança do trabalho. Como resultados, a estagiária participou da concretagem de quatro lajes e da moldagem de 48 corpos de prova, elaborou uma planilha de quantitativos usada pela equipe e propôs um checklist de liberação de lajes para concretagem. O estágio permitiu relacionar os conteúdos de Desenho Técnico, Materiais de Construção, Orçamento de Obras e Segurança do Trabalho com a rotina de um canteiro de obras, além de desenvolver a comunicação com a equipe e a atenção às normas de segurança.',
+  palavras:'estágio; edificações; execução de obras; controle tecnológico do concreto',
+  referencias:'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 12655: concreto de cimento Portland: preparo, controle, recebimento e aceitação: procedimento. Rio de Janeiro: ABNT, 2022.\nBRASIL. Ministério do Trabalho e Previdência. NR 18: segurança e saúde no trabalho na indústria da construção. Brasília, DF: MTP, 2020.\nBRASIL. Lei nº 11.788, de 25 de setembro de 2008. Dispõe sobre o estágio de estudantes. Brasília, DF: Presidência da República, 2008.\nINSTITUTO FEDERAL DE EDUCAÇÃO, CIÊNCIA E TECNOLOGIA DO RIO GRANDE DO NORTE. Conselho Superior. Resolução nº 25/2019-CONSUP, de 19 de junho de 2019. Aprova a atualização da Regulamentação da Prática Profissional Discente no âmbito do IFRN. Natal: IFRN, 2019.',
+  figs:{desc_1:[{titulo:'Moldagem de corpos de prova na concretagem da laje do 3º pavimento',fonte:'Acervo próprio (2026)'}]},
+  tabs:{resultados:[{tipo:'Tabela',titulo:'Concretagens acompanhadas e corpos de prova moldados',dados:'Laje; Volume de concreto (m³); Corpos de prova\n1º pavimento; 42; 12\n2º pavimento; 42; 12\n3º pavimento; 42; 12\n4º pavimento; 42; 12',fonte:'Autoria própria (2026)'}]},
+  anexos:true,
 };
 
 /* ====================== INÍCIO ====================== */
